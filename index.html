@@ -9,8 +9,10 @@
 *{box-sizing:border-box}
 html,body{height:100%;margin:0}
 body{background:var(--bg);color:var(--fg);font:15px/1.5 "Courier New",Courier,monospace;text-shadow:0 0 6px rgba(255,30,30,.55)}
-body::after{content:"";position:fixed;inset:0;pointer-events:none;background:repeating-linear-gradient(0deg,rgba(0,0,0,.25) 0 1px,transparent 1px 3px)}
 input,button{font:inherit;color:var(--fg);background:#000;border:1px solid var(--fg);padding:8px 10px;outline:none;text-shadow:inherit}
+input{caret-color:#fff;-webkit-text-fill-color:#ff2a2a;text-shadow:none}
+input::placeholder{color:#8a1515;-webkit-text-fill-color:#8a1515}
+input:-webkit-autofill{-webkit-text-fill-color:#ff2a2a;box-shadow:0 0 0 100px #000 inset}
 input:focus,button:focus-visible{box-shadow:0 0 8px var(--fg)}
 button{cursor:pointer}
 button:hover{background:var(--fg);color:#000;text-shadow:none}
