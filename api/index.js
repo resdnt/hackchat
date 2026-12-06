@@ -1,22 +1,20 @@
 const crypto = require('crypto');
 
-const findEnv = (...suffixes) => {
-  const k = Object.keys(process.env).find((n) => suffixes.some((s) => n.endsWith(s)) && process.env[n]);
-  return k ? process.env[k] : undefined;
-};
-const URL_ = findEnv('KV_REST_API_URL', 'UPSTASH_REDIS_REST_URL');
-const TOKEN = findEnv('KV_REST_API_TOKEN', 'UPSTASH_REDIS_REST_TOKEN');
+const { createClient } = require('redis');
 
-const r = async (...cmd) => {
-  const res = await fetch(URL_, {
-    method: 'POST',
-    headers: { Authorization: 'Bearer ' + TOKEN },
-    body: JSON.stringify(cmd),
-  });
-  const d = await res.json();
-  if (d.error) throw new Error(d.error);
-  return d.result;
-};
+const REDIS_URL = Object.keys(process.env).filter((n) => n.endsWith('REDIS_URL') && process.env[n]).map((n) => process.env[n])[0];
+
+let client = null;
+async function getClient() {
+  if (!client) {
+    const c = createClient({ url: REDIS_URL });
+    c.on('error', () => { client = null; });
+    await c.connect();
+    client = c;
+  }
+  return client;
+}
+const r = async (...cmd) => (await getClient()).sendCommand(cmd.map(String));
 
 async function getUsers() {
   const raw = await r('GET', 'users');
@@ -43,7 +41,7 @@ module.exports = async (req, res) => {
   const out = (o, c = 200) => res.status(c).json(o);
 
   try {
-    if (!URL_ || !TOKEN) return out({ error: 'Veritabani degiskenleri bulunamadi (KV_REST_API_URL / TOKEN)' }, 500);
+    if (!REDIS_URL) return out({ error: 'REDIS_URL bulunamadi' }, 500);
     const users = await getUsers();
 
     if (b.action === 'login') {
@@ -126,6 +124,7 @@ module.exports = async (req, res) => {
 
     return out({ error: 'bilinmeyen islem' }, 400);
   } catch (e) {
+    client = null;
     return out({ error: 'sunucu hatasi: ' + e.message }, 500);
   }
 };
