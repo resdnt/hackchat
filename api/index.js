@@ -1,7 +1,11 @@
 const crypto = require('crypto');
 
-const URL_ = process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL;
-const TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN;
+const findEnv = (...suffixes) => {
+  const k = Object.keys(process.env).find((n) => suffixes.some((s) => n.endsWith(s)) && process.env[n]);
+  return k ? process.env[k] : undefined;
+};
+const URL_ = findEnv('KV_REST_API_URL', 'UPSTASH_REDIS_REST_URL');
+const TOKEN = findEnv('KV_REST_API_TOKEN', 'UPSTASH_REDIS_REST_TOKEN');
 
 const r = async (...cmd) => {
   const res = await fetch(URL_, {
@@ -9,7 +13,9 @@ const r = async (...cmd) => {
     headers: { Authorization: 'Bearer ' + TOKEN },
     body: JSON.stringify(cmd),
   });
-  return (await res.json()).result;
+  const d = await res.json();
+  if (d.error) throw new Error(d.error);
+  return d.result;
 };
 
 async function getUsers() {
@@ -37,6 +43,7 @@ module.exports = async (req, res) => {
   const out = (o, c = 200) => res.status(c).json(o);
 
   try {
+    if (!URL_ || !TOKEN) return out({ error: 'Veritabani degiskenleri bulunamadi (KV_REST_API_URL / TOKEN)' }, 500);
     const users = await getUsers();
 
     if (b.action === 'login') {
@@ -119,6 +126,6 @@ module.exports = async (req, res) => {
 
     return out({ error: 'bilinmeyen islem' }, 400);
   } catch (e) {
-    return out({ error: 'sunucu hatasi' }, 500);
+    return out({ error: 'sunucu hatasi: ' + e.message }, 500);
   }
 };
