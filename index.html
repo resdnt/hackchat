@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TERMINAL</title>
+<style>
+:root{--bg:#000;--fg:#ff2a2a;--dim:#8a1515;--line:#4a0c0c}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--fg);font:15px/1.5 "Courier New",Courier,monospace;text-shadow:0 0 6px rgba(255,30,30,.55)}
+body::after{content:"";position:fixed;inset:0;pointer-events:none;background:repeating-linear-gradient(0deg,rgba(0,0,0,.25) 0 1px,transparent 1px 3px)}
+input,button{font:inherit;color:var(--fg);background:#000;border:1px solid var(--fg);padding:8px 10px;outline:none;text-shadow:inherit}
+input:focus,button:focus-visible{box-shadow:0 0 8px var(--fg)}
+button{cursor:pointer}
+button:hover{background:var(--fg);color:#000;text-shadow:none}
+.hide{display:none!important}
+#login{height:100%;display:flex;flex-direction:column;justify-content:center;max-width:420px;margin:0 auto;padding:20px;gap:10px}
+#login h1{margin:0 0 10px;font-size:22px;font-weight:normal}
+.cur::after{content:"_";animation:b 1s steps(1) infinite}
+@keyframes b{50%{opacity:0}}
+@media (prefers-reduced-motion:reduce){.cur::after{animation:none}}
+#err{color:#fff;min-height:1.5em}
+#app{height:100%;display:flex;flex-direction:column}
+header{display:flex;gap:8px;align-items:center;padding:10px 14px;border-bottom:1px solid var(--line)}
+header .sp{flex:1}
+#chat{flex:1;overflow-y:auto;padding:14px}
+.m{margin:2px 0;word-break:break-word}
+.m .t{color:var(--dim)}
+.m.me .u{color:#fff}
+#form{display:flex;gap:8px;padding:10px 14px;border-top:1px solid var(--line)}
+#form input{flex:1;min-width:0}
+#admin{position:fixed;inset:0;background:#000;z-index:5;overflow:auto;padding:14px}
+.tabs{display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap}
+.tabs .on{background:var(--fg);color:#000;text-shadow:none}
+table{width:100%;border-collapse:collapse}
+th,td{border:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:middle}
+th{color:var(--dim);font-weight:normal}
+td input{width:100%;min-width:90px;padding:4px 6px}
+.fail{color:#fff;background:#3a0000}
+.row-actions{display:flex;gap:6px;white-space:nowrap}
+.wrap{overflow-x:auto}
+</style>
+</head>
+<body>
+
+<div id="login">
+  <h1 class="cur">ERISIM KONTROLU</h1>
+  <input id="u" placeholder="kullanici adi" autocomplete="username" autocapitalize="off">
+  <input id="p" type="password" placeholder="sifre" autocomplete="current-password">
+  <button id="go">GIRIS</button>
+  <div id="err"></div>
+</div>
+
+<div id="app" class="hide">
+  <header>
+    <span id="who"></span><span class="sp"></span>
+    <button id="adminBtn" class="hide">ADMIN PANEL</button>
+    <button id="out">CIKIS</button>
+  </header>
+  <div id="chat"></div>
+  <div id="form"><input id="msg" maxlength="500" placeholder="mesaj yaz..." autocomplete="off"><button id="send">GONDER</button></div>
+</div>
+
+<div id="admin" class="hide">
+  <div class="tabs">
+    <button id="tAudit" class="on">DENETIM KAYDI</button>
+    <button id="tAcc">HESAPLAR</button>
+    <button id="aClose">KAPAT</button>
+  </div>
+  <div id="aBody" class="wrap"></div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+let token = sessionStorage.getItem('tok'), me = '', isAdmin = false, poll = null, tab = 'audit', lastCount = -1;
+
+async function api(body) {
+  const r = await fetch('/api', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({token, ...body})});
+  const d = await r.json().catch(() => ({error:'baglanti hatasi'}));
+  if (r.status === 401 && d.error === 'auth') { logoutLocal(); }
+  return d;
+}
+const el = (tag, props = {}, ...kids) => { const e = document.createElement(tag); Object.assign(e, props); kids.forEach(k => e.append(k)); return e; };
+const fmt = t => new Date(t).toLocaleString('tr-TR');
+
+async function login() {
+  $('err').textContent = '';
+  const d = await fetch('/api', {method:'POST', headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({action:'login', username:$('u').value.trim(), password:$('p').value})}).then(r => r.json()).catch(() => ({error:'baglanti hatasi'}));
+  if (d.error) { $('err').textContent = '> ' + d.error; return; }
+  token = d.token; sessionStorage.setItem('tok', token);
+  $('p').value = '';
+  start();
+}
+
+async function start() {
+  const d = await api({action:'messages'});
+  if (d.error) return;
+  me = d.me; isAdmin = d.admin;
+  $('login').classList.add('hide'); $('app').classList.remove('hide');
+  $('who').textContent = '> ' + me + (isAdmin ? ' [admin]' : '');
+  $('adminBtn').classList.toggle('hide', !isAdmin);
+  lastCount = -1; render(d.msgs);
+  clearInterval(poll); poll = setInterval(refresh, 2500);
+  $('msg').focus();
+}
+
+function render(msgs) {
+  const key = msgs.length + ':' + (msgs.at(-1)?.t || 0);
+  if (key === lastCount) return; lastCount = key;
+  const c = $('chat'), stick = c.scrollHeight - c.scrollTop - c.clientHeight < 60;
+  c.replaceChildren(...msgs.map(m => el('div', {className:'m' + (m.user === me ? ' me' : '')},
+    el('span', {className:'t', textContent:'[' + new Date(m.t).toLocaleTimeString('tr-TR', {hour:'2-digit', minute:'2-digit'}) + '] '}),
+    el('span', {className:'u', textContent:m.user + '@sohbet:~$ '}),
+    el('span', {textContent:m.text}))));
+  if (stick) c.scrollTop = c.scrollHeight;
+}
+async function refresh() { const d = await api({action:'messages'}); if (d.msgs) render(d.msgs); }
+
+async function send() {
+  const text = $('msg').value.trim(); if (!text) return;
+  $('msg').value = '';
+  await api({action:'send', text}); refresh();
+}
+
+function logoutLocal() {
+  clearInterval(poll); token = null; sessionStorage.removeItem('tok');
+  $('app').classList.add('hide'); $('admin').classList.add('hide'); $('login').classList.remove('hide');
+}
+async function logout() { await api({action:'logout'}); logoutLocal(); }
+
+// ---- Admin ----
+async function loadAdmin() {
+  const d = await api({action:'admin_data'});
+  if (d.error) { $('aBody').textContent = d.error; return; }
+  $('tAudit').classList.toggle('on', tab === 'audit'); $('tAcc').classList.toggle('on', tab === 'acc');
+  $('aBody').replaceChildren(tab === 'audit' ? auditView(d.audit) : accView(d.users));
+}
+function auditView(rows) {
+  const t = el('table', {}, el('tr', {}, ...['Zaman','Olay','Hesap','IP','Detay'].map(h => el('th', {textContent:h}))));
+  rows.forEach(a => t.append(el('tr', {className:a.type === 'GIRIS_BASARISIZ' ? 'fail' : ''},
+    ...[fmt(a.t), a.type, a.user, a.ip, a.extra].map(x => el('td', {textContent:x})))));
+  return t;
+}
+function accView(users) {
+  const t = el('table', {}, el('tr', {}, ...['Kullanici adi','Sifre',''].map(h => el('th', {textContent:h}))));
+  Object.entries(users).forEach(([name, u]) => {
+    const n = el('input', {value:name}), p = el('input', {value:u.password});
+    const save = el('button', {textContent:'KAYDET', onclick: async () => {
+      const d = await api({action:'admin_update', old:name, name:n.value.trim(), password:p.value});
+      if (d.error) alert(d.error); else loadAdmin();
+    }});
+    const del = el('button', {textContent:'SIL', onclick: async () => {
+      if (!confirm(name + ' hesabi silinsin mi?')) return;
+      const d = await api({action:'admin_delete', name}); if (d.error) alert(d.error); else loadAdmin();
+    }});
+    t.append(el('tr', {}, el('td', {}, n), el('td', {}, p), el('td', {}, el('div', {className:'row-actions'}, save, ...(u.admin ? [el('span', {textContent:'[admin]'})] : [del])))));
+  });
+  const n = el('input', {placeholder:'yeni kullanici'}), p = el('input', {placeholder:'sifre'});
+  const add = el('button', {textContent:'EKLE', onclick: async () => {
+    const d = await api({action:'admin_create', name:n.value.trim(), password:p.value});
+    if (d.error) alert(d.error); else loadAdmin();
+  }});
+  t.append(el('tr', {}, el('td', {}, n), el('td', {}, p), el('td', {}, add)));
+  return t;
+}
+
+$('go').onclick = login;
+$('p').onkeydown = e => e.key === 'Enter' && login();
+$('u').onkeydown = e => e.key === 'Enter' && $('p').focus();
+$('send').onclick = send;
+$('msg').onkeydown = e => e.key === 'Enter' && send();
+$('out').onclick = logout;
+$('adminBtn').onclick = () => { $('admin').classList.remove('hide'); loadAdmin(); };
+$('aClose').onclick = () => $('admin').classList.add('hide');
+$('tAudit').onclick = () => { tab = 'audit'; loadAdmin(); };
+$('tAcc').onclick = () => { tab = 'acc'; loadAdmin(); };
+
+if (token) start();
+</script>
+</body>
+</html>
